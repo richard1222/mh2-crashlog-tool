@@ -17,6 +17,14 @@ index), [AGENTS.md](AGENTS.md) (how to run, verify, and what not to
 do). Everything an agent needs to run, extend, and verify this tool
 is in those two files plus this README.
 
+## Download
+
+**[Download mh2-crashlog-tool v1.0 (.zip)](https://github.com/richard1222/mh2-crashlog-tool/releases/download/v1.0/mh2-crashlog-tool-v1.0.zip)**
+— contains `mh2_crashlog.py`, `Check-CrashLog.bat`, and this README.
+Unzip anywhere, then drag a PCSX2 log onto `Check-CrashLog.bat`
+(Windows) or run `python mh2_crashlog.py <log>`. All releases:
+https://github.com/richard1222/mh2-crashlog-tool/releases
+
 ## What it does
 
 - Analyzes a PCSX2 log and writes a report (`.md` + `.json`) into
