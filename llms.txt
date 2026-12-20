@@ -1,0 +1,46 @@
+# mh2-crashlog-tool
+
+> PCSX2 crash-log analyzer for Manhunt 2 mod testing. Reads a PCSX2
+> log, writes its own Markdown + JSON report naming the exact first
+> fault, and can watch a live log in real time and auto-report the
+> moment a fatal crash signature appears. Single Python 3 file, no
+> dependencies. Exit codes: 0 clean, 2 crash found, 1 usage/IO error.
+
+This file is the agent entry point. Read AGENTS.md next for the
+operating rules, then README.md for usage.
+
+## Files
+
+- [mh2_crashlog.py](mh2_crashlog.py): the whole tool. Log parser,
+  fatal/warning pattern tables, signature hashing, report writers
+  (Markdown + JSON), two-log compare, and `--watch` live tailing.
+- [Check-CrashLog.bat](Check-CrashLog.bat): Windows launcher.
+  Drag a PCSX2 log onto it, or pass `--watch <log>`.
+- [README.md](README.md): human-facing overview and example finding.
+- [AGENTS.md](AGENTS.md): rules for agents working in this repo.
+
+## Key facts for agents
+
+- Run: `python mh2_crashlog.py <log> [log2] [--out DIR] [--json] [--label TEXT]`
+- Real-time: `python mh2_crashlog.py --watch <live-pcsx2-log> [--interval SECONDS]`
+  tails the file PCSX2 is writing and reports on the first fatal
+  signature (TLB-miss storm, rom0:OSDSYS fallback, exception,
+  assert, VIF/GIF/VU/DMA stall/error). Ctrl-C stops it.
+- Reports land in `reports/` next to the tool unless `--out` is
+  given. Report files are generated output: never commit them.
+- Crash signature = hash of first-fault PC + dominant PC + base bad
+  address. Equal signatures across builds = same bug.
+- Known reference signature from Manhunt 2 testing:
+  `09ec6905383a0213`, first fault `pc=0x1d2258 addr=0x32545145 [store]`,
+  50 TLB misses, then OSDSYS fallback.
+- No game files, ISOs, BIOS files, saves, or captured logs belong in
+  this repo. Reports may contain local paths from a user's log;
+  scrub before sharing.
+- A log proves the exact fault, not root cause. Do not claim a crash
+  is "fixed" from a clean log alone; the level must actually load
+  and play.
+
+## Community
+
+- Discord: https://discord.gg/kxjXMva2NG (unosdoppleganger)
+- Related: https://github.com/richard1222/manhunt-2-mod-patch

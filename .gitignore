@@ -1,0 +1,4 @@
+# Generated crash reports and captured logs — may contain local paths.
+reports/
+*.log
+__pycache__/
