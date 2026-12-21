@@ -1,4 +1,4 @@
-![Platform](https://img.shields.io/badge/Platform-PCSX2-blue)
+![Platform](https://img.shields.io/badge/Platform-PCSX2_%2B_PS3-blue)
 ![Game](https://img.shields.io/badge/Game-Manhunt_2-red)
 ![Python](https://img.shields.io/badge/Python-3-yellow)
 ![Status](https://img.shields.io/badge/Status-Real--time_watch-brightgreen)
@@ -19,14 +19,56 @@ is in those two files plus this README.
 
 ## Download
 
-**[Download mh2-crashlog-tool v1.1 (.zip)](https://github.com/richard1222/mh2-crashlog-tool/releases/tag/v1.1)**
-— contains `ps2_error_logger.py`, `mh2_crashlog.py`, `llms.txt`,
-`AGENTS.md`, and `RELEASE-NOTES-v1.1.md`. Unzip anywhere, then run
+**[Download mh2-crashlog-tool v1.2 (.zip)](https://github.com/richard1222/mh2-crashlog-tool/releases/tag/v1.2)**
+— contains `ps2_error_logger.py`, `ps3_monitor.py`,
+`mh2_crashlog.py`, `llms.txt`, `AGENTS.md`, and
+`RELEASE-NOTES-v1.2.md`. Unzip anywhere, then run
 `python ps2_error_logger.py <log> --game manhunt2` (or
-`--game san-andreas`). The v1.0 zip with `Check-CrashLog.bat` is
-still on the releases page; the `.bat` launcher in this repo also
-still works with `mh2_crashlog.py`. All releases:
+`--game san-andreas`). For the PS3 copy:
+`python ps2_error_logger.py --ps3-preflight --ps3-host <your-ps3-ip>`.
+Older v1.1/v1.0 zips are still on the releases page; the `.bat`
+launcher in this repo also still works with `mh2_crashlog.py`.
+All releases:
 https://github.com/richard1222/mh2-crashlog-tool/releases
+
+## v1.2 — PS3 mode: PS2 copy on PS3 (netemu), watched from outside
+
+v1.2 adds `ps3_monitor.py`, wired into `ps2_error_logger.py`, for
+the PS2 copy running on a PS3. It works on PS3: tested live
+read-only on Richard's PS3 on 2026-12-21 (webMAN MOD 1.47.50,
+4.93 PEX Cobra 8.5) — status snapshot and preflight passed
+(XMB, Cobra 8.5, CPU 60C / RSX 62C, fan 35%, HDD free, last
+launched game, syscon log read; Player 1 is a manual check).
+A real PS2 session on the PS3 has not been monitored yet, so
+session verdicts are not hardware-proven. Full detail:
+[RELEASE-NOTES-v1.2.md](RELEASE-NOTES-v1.2.md).
+
+- Read-only webMAN GETs only: temps, fan, XMB/in-game state, HDD
+  free, firmware/Cobra, uptime, power counts, last launched path,
+  syscon hardware error log. PSID/IDPS/MAC scrubbed, never stored.
+  Nothing visible on the TV; no mount/popup/restart.
+- Session timing XMB -> silence (PS2 launched; webMAN unloads in
+  PS2 mode) -> XMB return: short session = kick-out suspect,
+  power-on counter rising = reboot suspect, else returned to XMB.
+  Heuristics only, labelled.
+- Extras: session history (retail/modded tags), retail-vs-modded
+  compare, temp/fan timeline, Cobra/Player-1 preflight, syscon
+  new-code diff vs baseline, auto plain-English report.
+
+```
+python ps2_error_logger.py --ps3-status --ps3-host <your-ps3-ip>
+python ps2_error_logger.py --ps3-preflight --ps3-host <your-ps3-ip>
+python ps2_error_logger.py --ps3-monitor --label manhunt2-ps3 --ps3-tag modded --ps3-host <your-ps3-ip>
+python ps2_error_logger.py --ps3-history
+python ps3_monitor.py --compare retail.json modded.json
+python ps3_monitor.py --syscon-baseline base.json --host <your-ps3-ip>
+python ps3_monitor.py --syscon-diff base.json --host <your-ps3-ip>
+```
+
+Honest limit: PS3 netemu exposes no EE fault — no TLB miss, fault
+PC, bad address, registers, or game log over the network. PS3
+mode tells you that/how a session ended, not why; the exact
+fault still comes from the PCSX2 logger above.
 
 ## v1.1 — PS2 error logger (`ps2_error_logger.py`)
 

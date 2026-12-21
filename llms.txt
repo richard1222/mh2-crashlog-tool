@@ -1,44 +1,59 @@
 # mh2-crashlog-tool
 
-> PCSX2 crash-log analyzer for Manhunt 2 mod testing. Reads a PCSX2
-> log, writes its own Markdown + JSON report naming the exact first
-> fault, and can watch a live log in real time and auto-report the
-> moment a fatal crash signature appears. Single Python 3 file, no
-> dependencies. Exit codes: 0 clean, 2 crash found, 1 usage/IO error.
+> PCSX2 crash-log analyzer and real-time PS2 error logger for
+> Manhunt 2 and GTA San Andreas mod testing, plus a PS3 mode that
+> watches a PS2 copy on PS3 netemu from outside. Names the exact
+> first fault, separates cascade, matches known signatures, diffs
+> clean vs modded, snapshots/polls EE RAM over PCSX2 PINE, and
+> (PS3) times sessions via read-only webMAN GETs. Python 3, no
+> dependencies, tools only, no game files. Exit codes: 0 clean,
+> 2 crash/suspect, 1 usage/IO error.
 
 This file is the agent entry point. Read AGENTS.md next for the
-operating rules, then README.md for usage.
+operating rules, then README.md for usage. Latest release: v1.2
+(PS3 mode). Release notes: RELEASE-NOTES-v1.2.md (and v1.1).
 
 ## Files
 
-- [mh2_crashlog.py](mh2_crashlog.py): the whole tool. Log parser,
-  fatal/warning pattern tables, signature hashing, report writers
-  (Markdown + JSON), two-log compare, and `--watch` live tailing.
+- [mh2_crashlog.py](mh2_crashlog.py): base tool. Log parser,
+  fatal/warning tables, signature hashing, report writers,
+  two-log compare, `--watch` live tailing.
+- [ps2_error_logger.py](ps2_error_logger.py): real-time logger
+  (watcher, timeline, cascade, signatures, diff, bisect
+  heuristic, PINE client, screenshot) with `--ps3-*` flags.
+- [ps3_monitor.py](ps3_monitor.py): PS3 mode — status, preflight,
+  session monitor/history, retail-vs-modded compare, temp/fan
+  timeline, syscon diff, plain-English report.
 - [Check-CrashLog.bat](Check-CrashLog.bat): Windows launcher.
-  Drag a PCSX2 log onto it, or pass `--watch <log>`.
-- [README.md](README.md): human-facing overview and example finding.
+- [README.md](README.md): human overview and example finding.
 - [AGENTS.md](AGENTS.md): rules for agents working in this repo.
 
 ## Key facts for agents
 
-- Run: `python mh2_crashlog.py <log> [log2] [--out DIR] [--json] [--label TEXT]`
-- Real-time: `python mh2_crashlog.py --watch <live-pcsx2-log> [--interval SECONDS]`
-  tails the file PCSX2 is writing and reports on the first fatal
-  signature (TLB-miss storm, rom0:OSDSYS fallback, exception,
-  assert, VIF/GIF/VU/DMA stall/error). Ctrl-C stops it.
-- Reports land in `reports/` next to the tool unless `--out` is
-  given. Report files are generated output: never commit them.
-- Crash signature = hash of first-fault PC + dominant PC + base bad
-  address. Equal signatures across builds = same bug.
-- Known reference signature from Manhunt 2 testing:
-  `09ec6905383a0213`, first fault `pc=0x1d2258 addr=0x32545145 [store]`,
-  50 TLB misses, then OSDSYS fallback.
-- No game files, ISOs, BIOS files, saves, or captured logs belong in
-  this repo. Reports may contain local paths from a user's log;
-  scrub before sharing.
-- A log proves the exact fault, not root cause. Do not claim a crash
-  is "fixed" from a clean log alone; the level must actually load
-  and play.
+- Emulator: `python ps2_error_logger.py <log> --game manhunt2|san-andreas`,
+  `--watch <live-log>`, two logs = clean-vs-modded diff.
+- PS3: `python ps2_error_logger.py --ps3-status|--ps3-preflight|--ps3-monitor --ps3-host <ps3-ip>`;
+  `--ps3-history`; `python ps3_monitor.py --compare retail.json modded.json`;
+  `--syscon-baseline/--syscon-diff`. Read-only GETs only.
+- PS3 mode works on PS3: status/preflight tested live read-only
+  on the owner's PS3 2026-12-21 (webMAN MOD 1.47.50, 4.93 PEX
+  Cobra 8.5; XMB/Cobra/temps/fan/HDD/last-game/syscon read,
+  Player 1 manual). A real PS2 session monitor run is untested.
+- PS3 limit: netemu exposes no EE fault (no TLB/PC/bad address/
+  registers/game log); webMAN unloads in PS2 mode, so verdicts
+  are XMB->silence->XMB timing heuristics, never proof. Exact
+  fault comes from the PCSX2 logger. PSID/IDPS/MAC scrubbed.
+- Injection level: log watcher + PINE EE-memory hook. NOT EE
+  code injection; no register/PC read; polling watchpoints.
+- Crash signature = hash of first-fault PC + dominant PC + base
+  bad address. Equal signatures across builds = same bug. Known
+  reference: `09ec6905383a0213`, first fault
+  `pc=0x1d2258 addr=0x32545145 [store]`, then OSDSYS fallback.
+- Reports land in `reports/`; generated output, never commit.
+  Reports may contain local paths; scrub before sharing.
+- No game files, ISOs, BIOS, saves, or captured logs in this repo.
+- A log proves the exact fault, not root cause. Do not claim a
+  crash "fixed" from a clean log alone; the level must load/play.
 
 ## Community
 

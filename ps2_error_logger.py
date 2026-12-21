@@ -21,7 +21,7 @@ What this adds, honestly scoped:
   (test runs only). Fault PC/bad address come from the log, exactly.
 - Game-window-only screenshot on fault (Windows, ctypes; optional).
 
-Tools only. No game files. Do not publish without Richard's approval.
+Tools only. No game files.
 """
 import argparse, hashlib, json, os, re, socket, struct, sys, time
 from collections import Counter
@@ -624,7 +624,47 @@ def main(argv=None):
                     help="retail-control log for auto-compare")
     ap.add_argument("--tail", type=int, default=40,
                     help="last log lines captured in report")
+    ap.add_argument("--ps3-status", action="store_true",
+                    help="PS3 mode: one read-only webMAN snapshot "
+                         "(temps/state/last game/syscon errors)")
+    ap.add_argument("--ps3-monitor", action="store_true",
+                    help="PS3 mode: watch a PS2-on-PS3 (netemu) "
+                         "session by HTTP silence/XMB-return timing; "
+                         "no EE fault exists to read from netemu")
+    ap.add_argument("--ps3-host", default="192.168.1.100")
+    ap.add_argument("--ps3-fetch-cmd", default=None,
+                    help="wrap PS3 GETs via a bridge host, {url} "
+                         "placeholder")
+    ap.add_argument("--ps3-minutes", type=float, default=30.0)
+    ap.add_argument("--ps3-preflight", action="store_true",
+                    help="PS3 Cobra/Player-1 preflight checklist")
+    ap.add_argument("--ps3-history", action="store_true",
+                    help="show PS3 session history")
+    ap.add_argument("--ps3-tag", default=None,
+                    help="retail|modded tag for PS3 session history")
+    ap.add_argument("--player1-confirmed", action="store_true")
     args = ap.parse_args(argv)
+    if args.ps3_status or args.ps3_monitor or args.ps3_preflight \
+            or args.ps3_history:
+        import ps3_monitor
+        pargv = ["--host", args.ps3_host, "--out", args.out,
+                 "--monitor-minutes", str(args.ps3_minutes),
+                 "--interval", str(max(args.interval, 2.0))]
+        if args.ps3_fetch_cmd:
+            pargv += ["--fetch-cmd", args.ps3_fetch_cmd]
+        if args.label:
+            pargv += ["--label", args.label]
+        if args.ps3_tag:
+            pargv += ["--tag", args.ps3_tag]
+        if args.player1_confirmed:
+            pargv.append("--player1-confirmed")
+        if args.ps3_status:
+            pargv.append("--status")
+        if args.ps3_preflight:
+            pargv.append("--preflight")
+        if args.ps3_history:
+            pargv.append("--show-history")
+        return ps3_monitor.main(pargv)
     pine_addr = int(args.pine_snapshot, 16) if args.pine_snapshot else None
     if args.pine_watch:
         pine = Pine()
