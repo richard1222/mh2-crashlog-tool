@@ -19,11 +19,50 @@ is in those two files plus this README.
 
 ## Download
 
-**[Download mh2-crashlog-tool v1.0 (.zip)](https://github.com/richard1222/mh2-crashlog-tool/releases/download/v1.0/mh2-crashlog-tool-v1.0.zip)**
-— contains `mh2_crashlog.py`, `Check-CrashLog.bat`, and this README.
-Unzip anywhere, then drag a PCSX2 log onto `Check-CrashLog.bat`
-(Windows) or run `python mh2_crashlog.py <log>`. All releases:
+**[Download mh2-crashlog-tool v1.1 (.zip)](https://github.com/richard1222/mh2-crashlog-tool/releases/tag/v1.1)**
+— contains `ps2_error_logger.py`, `mh2_crashlog.py`, `llms.txt`,
+`AGENTS.md`, and `RELEASE-NOTES-v1.1.md`. Unzip anywhere, then run
+`python ps2_error_logger.py <log> --game manhunt2` (or
+`--game san-andreas`). The v1.0 zip with `Check-CrashLog.bat` is
+still on the releases page; the `.bat` launcher in this repo also
+still works with `mh2_crashlog.py`. All releases:
 https://github.com/richard1222/mh2-crashlog-tool/releases
+
+## v1.1 — PS2 error logger (`ps2_error_logger.py`)
+
+v1.1 adds a real-time error logger for Manhunt 2 and GTA San
+Andreas PS2 mod testing, built on `mh2_crashlog.py` (same parser,
+signature definition, and exit codes). Full detail:
+[RELEASE-NOTES-v1.1.md](RELEASE-NOTES-v1.1.md).
+
+- Readable error codes: quit-to-PS2-browser after a TLB fault,
+  quit-to-browser with no fatal line, hang/freeze, disc-read
+  error, TLB without browser return, fatal with no TLB, no error.
+- Browser-kick readout: plain-English summary, last EE activity,
+  exit path (OSDSYS return), first fault address, last log lines.
+- Screenshot attach to report, last level/map label, FPS-drop
+  warning from a supplied FPS series, auto-compare vs a retail
+  log. Reports export as txt + md + json, with an event timeline,
+  known crash signatures, and a bisect suggestion (heuristic,
+  labelled as such).
+- PINE hook: with `EnablePINE = true` in PCSX2.ini (slot 28011),
+  reads/writes EE RAM from the host — memory snapshot around an
+  address and polling watchpoints.
+
+```
+python ps2_error_logger.py <pcsx2-log> --game san-andreas|manhunt2
+python ps2_error_logger.py <clean-log> <modded-log>   # diff
+python ps2_error_logger.py --watch <live-log> --game manhunt2
+python ps2_error_logger.py --watch <live-log> --game san-andreas --screenshot-on-fault
+python ps2_error_logger.py --pine-watch 0x00100008 --pine-seconds 10
+```
+
+Honest limits: this is log-watching plus a PINE EE-memory hook. It
+is NOT EE code injection — no exception handler is installed in
+either game, registers/PC cannot be read over PINE, and no game
+ELF is patched. Fault PC/bad address come from the PCSX2 log.
+Watchpoints are polling, not hardware watchpoints. A clean log
+does not prove a build fixed; the scene must load and play.
 
 ## What it does
 

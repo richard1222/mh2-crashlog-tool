@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Manhunt 2 / PCSX2 crash-log analyzer.
 
-Purpose: check emulator logs automatically so nobody
+Purpose (Richard, 2026-12-20): check emulator logs automatically so nobody
 has to eyeball PCSX2 by hand, make its own report logs, and name the exact
 error -- first fault, faulting PCs, bad address, pattern, and whether the
 game crashed back to the PS2 browser.
