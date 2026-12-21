@@ -20,8 +20,12 @@ What this adds, honestly scoped:
   and write a marker/ring-buffer into a caller-chosen scratch address
   (test runs only). Fault PC/bad address come from the log, exactly.
 - Game-window-only screenshot on fault (Windows, ctypes; optional).
+- Emulator extras (emu_extras.py): animation pose dump/compare
+  (exported JSON; no live skeleton read), FPS graph (ASCII+SVG),
+  memory-card pristine hash check, level-load timer (heuristic),
+  auto screenshot on hang (log-growth stall in --watch).
 
-Tools only. No game files.
+Tools only. No game files. Do not publish without Richard's approval.
 """
 import argparse, hashlib, json, os, re, socket, struct, sys, time
 from collections import Counter
@@ -461,7 +465,9 @@ def compare_retail(rep, retail_path, game=None):
 
 def full_report(path, game=None, label=None, frame_hashes=None,
                 stall_seconds=None, exit_state_hint=None, tail_n=40,
-                level=None, fps_series=None, screenshot=None):
+                level=None, fps_series=None, screenshot=None,
+                pose=None, fps_graph=None, memcard=None):
+    import emu_extras
     p = base.parse(path); a = base.analyze(p)
     return p, a, dict(
         generated=datetime.now(timezone.utc).isoformat(timespec="seconds"),
@@ -474,6 +480,8 @@ def full_report(path, game=None, label=None, frame_hashes=None,
                                 stall_seconds, exit_state_hint, tail_n),
         timeline=timeline(path), bisect_suggestion=bisect_suggestion(p, a),
         last_level=last_level(path, level),
+        level_loads=emu_extras.level_loads(path),
+        pose_dump=pose, fps_graph=fps_graph, memcard_check=memcard,
         fps_warning=fps_warning(fps_series),
         screenshot=(dict(path=screenshot, exists=os.path.isfile(screenshot),
                          scope="game-window crop supplied/captured on fault")
@@ -520,6 +528,29 @@ def report_txt(rep):
     if fw:
         L.append(f"FPS: last={fw['last']} min={fw['min']} "
                  f"warning={fw['warning']} -- {fw['note']}")
+    for ld in (rep.get("level_loads") or {}).get("loads", []):
+        L.append(f"Level load {ld['token']}: {ld['duration_s']}s "
+                 f"({ld['end_reason']})")
+    if rep.get("fps_graph"):
+        fg = rep["fps_graph"]
+        L.append(f"FPS graph: {fg['stats']} svg={fg.get('svg')}")
+        L.append(fg["ascii_graph"])
+    if rep.get("memcard_check"):
+        mc = rep["memcard_check"]
+        L.append(f"Memory card pristine [{mc['result']}]: "
+                 f"{mc.get('detail')}")
+    if rep.get("pose_dump"):
+        pd = rep["pose_dump"]
+        L.append(f"Pose dump {pd['summary']['label']}: "
+                 f"{pd['summary']['bone_count']} bones "
+                 f"hands={pd['summary']['hands']}")
+        if pd.get("compare"):
+            L.append(f"Pose compare [{pd['compare']['result']}]: "
+                     f"max_delta={pd['compare']['max_delta']} "
+                     f"over={pd['compare']['over_threshold']}")
+    if rep.get("hang_screenshot"):
+        L.append(f"Hang screenshot (game window only): "
+                 f"{rep['hang_screenshot']}")
     if rep.get("screenshot"):
         L.append(f"Crash screenshot (game window only): "
                  f"{rep['screenshot']['path']} exists={rep['screenshot']['exists']}")
@@ -564,11 +595,34 @@ def diff_reports(rep_a, rep_b):
                  if rep_a["signature"] and rep_a["signature"] == rep_b["signature"]
                  else "DIFFERENT signatures -- different bug, or one run clean."))
 
-def watch(path, outdir, game, interval, pine_addr=None, shot=False):
+def watch(path, outdir, game, interval, pine_addr=None, shot=False,
+          hang_seconds=None, shot_on_hang=False, screenshot_fn=None):
+    """Auto-report on first fatal; auto screenshot on hang when the
+    log stops growing for hang_seconds (game-window crop only).
+    screenshot_fn injectable for synthetic tests."""
     print(f"Watching {path} (game={game}) -- auto-report on first fatal. Ctrl-C stops.")
     seen = None
+    last_size, last_growth = None, time.time()
     while True:
         try:
+            size = os.path.getsize(path)
+            if size != last_size:
+                last_size, last_growth = size, time.time()
+            elif hang_seconds and time.time() - last_growth >= hang_seconds:
+                p, a, rep = full_report(path, game, label="watch-hang")
+                rep["hang"] = dict(
+                    stall_s=round(time.time() - last_growth, 1),
+                    note="Log stopped growing; hang suspect. "
+                         "Screen settles it.")
+                if shot_on_hang:
+                    os.makedirs(outdir, exist_ok=True)
+                    sp = os.path.join(outdir, "hang-window.png")
+                    fn = screenshot_fn or screenshot_game_window
+                    rep["hang_screenshot"] = fn(sp)
+                paths = write_all(rep, outdir, "watch-hang")
+                print(report_txt(rep))
+                print("Hang reports:", paths)
+                return 2
             p, a, rep = full_report(path, game, label="watch-auto")
             if (a["crash"] or rep["classification"]["is_error"]) and a["signature"] != seen:
                 seen = a["signature"]
@@ -606,6 +660,26 @@ def main(argv=None):
                     help="hex EE address to poll as a watchpoint")
     ap.add_argument("--pine-seconds", type=float, default=10.0)
     ap.add_argument("--screenshot-on-fault", action="store_true")
+    ap.add_argument("--screenshot-on-hang", action="store_true",
+                    help="watch: game-window screenshot when log "
+                         "stalls (--hang-seconds)")
+    ap.add_argument("--hang-seconds", type=float, default=None,
+                    help="watch: log-growth stall = hang")
+    ap.add_argument("--pose-dump", metavar="FILE",
+                    help="animation pose dump JSON to summarize")
+    ap.add_argument("--pose-compare", metavar="FILE",
+                    help="second pose dump to compare (bind/idle, "
+                         "Danny/Saber)")
+    ap.add_argument("--pose-max-delta", type=float, default=0.5)
+    ap.add_argument("--fps-graph", metavar="FILE",
+                    help="FPS series file -> ASCII+SVG graph")
+    ap.add_argument("--memcard", metavar="FILE",
+                    help="memory-card file pristine hash check")
+    ap.add_argument("--memcard-sha256", metavar="HEX")
+    ap.add_argument("--memcard-baseline", metavar="FILE")
+    ap.add_argument("--memcard-save-baseline", action="store_true")
+    ap.add_argument("--level-loads", action="store_true",
+                    help="include/print level-load timings for logs")
     ap.add_argument("--frame-hashes", metavar="FILE",
                     help="file with one frame hash per line; >=3 identical "
                          "consecutive = hang/freeze")
@@ -643,9 +717,55 @@ def main(argv=None):
     ap.add_argument("--ps3-tag", default=None,
                     help="retail|modded tag for PS3 session history")
     ap.add_argument("--player1-confirmed", action="store_true")
+    ap.add_argument("--ps3-iso", metavar="FILE", default=None,
+                    help="local ISO to SHA-256-verify before PS3 "
+                         "launch (with --ps3-preflight, or alone)")
+    ap.add_argument("--ps3-iso-sha256", metavar="HEX", default=None,
+                    help="expected SHA-256 for --ps3-iso")
+    ap.add_argument("--ps3-iso-size", metavar="BYTES", type=int,
+                    default=None, help="expected size for --ps3-iso")
+    ap.add_argument("--ps3-expect-last-game", metavar="TITLE_OR_PATH",
+                    default=None,
+                    help="expected PS3 last_game title/path; FAIL "
+                         "if a different game is mounted")
+    ap.add_argument("--skeleton-audit", metavar="FILE",
+                    help="audit a model dump JSON (weights/palette/"
+                         "normals/tris/UV/hand centroid/gun attach); "
+                         "see skeleton_audit.py dump format")
+    ap.add_argument("--skeleton-reference", action="append", default=[],
+                    metavar="FILE",
+                    help="reference dump for palette compare, e.g. "
+                         "Danny and Leo; repeatable")
     args = ap.parse_args(argv)
+    if args.skeleton_audit:
+        import skeleton_audit
+        sargv = [args.skeleton_audit, "--out", args.out]
+        for r in args.skeleton_reference:
+            sargv += ["--reference", r]
+        return skeleton_audit.main(sargv)
+    if (args.pose_dump or args.fps_graph or args.memcard) and not (
+            args.logs or args.watch):
+        import emu_extras
+        eargv = ["--out", args.out]
+        if args.pose_dump:
+            eargv += ["--pose-dump", args.pose_dump,
+                      "--pose-max-delta", str(args.pose_max_delta)]
+        if args.pose_compare:
+            eargv += ["--pose-compare", args.pose_compare]
+        if args.fps_graph:
+            eargv += ["--fps-graph", args.fps_graph]
+        if args.memcard:
+            eargv += ["--memcard", args.memcard]
+        if args.memcard_sha256:
+            eargv += ["--memcard-sha256", args.memcard_sha256]
+        if args.memcard_baseline:
+            eargv += ["--memcard-baseline", args.memcard_baseline]
+        if args.memcard_save_baseline:
+            eargv.append("--memcard-save-baseline")
+        return emu_extras.main(eargv)
     if args.ps3_status or args.ps3_monitor or args.ps3_preflight \
-            or args.ps3_history:
+            or args.ps3_history or args.ps3_iso \
+            or args.ps3_expect_last_game:
         import ps3_monitor
         pargv = ["--host", args.ps3_host, "--out", args.out,
                  "--monitor-minutes", str(args.ps3_minutes),
@@ -658,6 +778,15 @@ def main(argv=None):
             pargv += ["--tag", args.ps3_tag]
         if args.player1_confirmed:
             pargv.append("--player1-confirmed")
+        if args.ps3_iso:
+            pargv += ["--iso", args.ps3_iso]
+        if args.ps3_iso_sha256:
+            pargv += ["--iso-sha256", args.ps3_iso_sha256]
+        if args.ps3_iso_size is not None:
+            pargv += ["--iso-size", str(args.ps3_iso_size)]
+        if args.ps3_expect_last_game:
+            pargv += ["--expect-last-game",
+                      args.ps3_expect_last_game]
         if args.ps3_status:
             pargv.append("--status")
         if args.ps3_preflight:
@@ -676,12 +805,41 @@ def main(argv=None):
     if args.watch:
         try:
             return watch(args.watch, args.out, args.game, args.interval,
-                         pine_addr, args.screenshot_on_fault)
+                         pine_addr, args.screenshot_on_fault,
+                         hang_seconds=args.hang_seconds or
+                         (30.0 if args.screenshot_on_hang else None),
+                         shot_on_hang=args.screenshot_on_hang)
         except KeyboardInterrupt:
             print("Watch stopped."); return 0
     if not args.logs:
         ap.print_usage(); return 1
     reps = []
+    import emu_extras
+    try:
+        pose_rep = (emu_extras.pose_report(
+            args.pose_dump, args.pose_compare, args.pose_max_delta)
+            if args.pose_dump else None)
+        fpsg_rep = (emu_extras.fps_graph_report(
+            args.fps_graph,
+            os.path.join(args.out, "fps-graph.svg"))
+            if args.fps_graph else None)
+        if args.memcard and args.memcard_save_baseline:
+            if not args.memcard_baseline:
+                print("--memcard-save-baseline needs "
+                      "--memcard-baseline FILE", file=sys.stderr)
+                return 1
+            json.dump(emu_extras.memcard_snapshot(args.memcard),
+                      open(args.memcard_baseline, "w"), indent=2)
+            print("memcard baseline saved:", args.memcard_baseline)
+        mc_base = (json.load(open(args.memcard_baseline))
+                   if args.memcard and args.memcard_baseline
+                   and not args.memcard_save_baseline else None)
+        mc_rep = (emu_extras.check_memcard(
+            args.memcard, args.memcard_sha256, mc_base)
+            if args.memcard else None)
+    except (OSError, ValueError) as e:
+        print(f"emu-extras IO/parse error: {e}", file=sys.stderr)
+        return 1
     for path in args.logs:
         if not os.path.isfile(path):
             print(f"ERROR: no such log: {path}", file=sys.stderr); return 1
@@ -698,7 +856,8 @@ def main(argv=None):
         p, a, rep = full_report(path, args.game, args.label, fh,
                                 args.stall_seconds, args.exit_state, args.tail,
                                 level=args.level, fps_series=fps,
-                                screenshot=shot)
+                                screenshot=shot, pose=pose_rep,
+                                fps_graph=fpsg_rep, memcard=mc_rep)
         if args.retail_log:
             rep["retail_compare"] = compare_retail(rep, args.retail_log,
                                                    args.game)
@@ -720,7 +879,16 @@ def main(argv=None):
                           datetime.now().strftime("%Y%m%d-%H%M%S") + ".json")
         open(fn, "w").write(json.dumps(d, indent=2, default=str))
         print("Diff report:", fn)
-    return 2 if any(r["crash"] or (r.get("classification") or {}).get("is_error") for r in reps) else 0
+    extra_fail = bool(
+        (mc_rep and mc_rep["result"] == "FAIL") or
+        (pose_rep and (pose_rep.get("compare") or {}).get(
+            "result") == "FAIL") or
+        (fpsg_rep and fpsg_rep["stats"]["warning"]))
+    if mc_rep and mc_rep["result"] == "IO":
+        return 1
+    return 2 if extra_fail or any(
+        r["crash"] or (r.get("classification") or {}).get("is_error")
+        for r in reps) else 0
 
 if __name__ == "__main__":
     sys.exit(main())

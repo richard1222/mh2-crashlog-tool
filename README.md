@@ -1,95 +1,10 @@
-![Platform](https://img.shields.io/badge/Platform-PCSX2_%2B_PS3-blue)
-![Game](https://img.shields.io/badge/Game-Manhunt_2-red)
-![Python](https://img.shields.io/badge/Python-3-yellow)
-![Status](https://img.shields.io/badge/Status-Real--time_watch-brightgreen)
-![Agent--first](https://img.shields.io/badge/Agent--first-llms.txt-purple)
+# PS2 error logger (San Andreas + Manhunt 2, PCSX2)
 
-# mh2-crashlog-tool — agent entry point
+Real-time error logger for Richard's PS2 mod testing, built on
+`mh2_crashlog.py` (github.com/richard1222/mh2-crashlog-tool).
+Tools only, no game files.
 
-> PCSX2 crash-log analyzer by Richard (Saber), built with Muse for
-> Manhunt 2 mod testing. It checks emulator logs itself, writes its
-> own report logs, and names the exact error — so a crash does not
-> need manual eyeballing of the emulator. No game files are
-> published; tool and docs only.
-
-**Scanning agents start here:** [llms.txt](llms.txt) (machine-readable
-index), [AGENTS.md](AGENTS.md) (how to run, verify, and what not to
-do). Everything an agent needs to run, extend, and verify this tool
-is in those two files plus this README.
-
-## Download
-
-**[Download mh2-crashlog-tool v1.2 (.zip)](https://github.com/richard1222/mh2-crashlog-tool/releases/tag/v1.2)**
-— contains `ps2_error_logger.py`, `ps3_monitor.py`,
-`mh2_crashlog.py`, `llms.txt`, `AGENTS.md`, and
-`RELEASE-NOTES-v1.2.md`. Unzip anywhere, then run
-`python ps2_error_logger.py <log> --game manhunt2` (or
-`--game san-andreas`). For the PS3 copy:
-`python ps2_error_logger.py --ps3-preflight --ps3-host <your-ps3-ip>`.
-Older v1.1/v1.0 zips are still on the releases page; the `.bat`
-launcher in this repo also still works with `mh2_crashlog.py`.
-All releases:
-https://github.com/richard1222/mh2-crashlog-tool/releases
-
-## v1.2 — PS3 mode: PS2 copy on PS3 (netemu), watched from outside
-
-v1.2 adds `ps3_monitor.py`, wired into `ps2_error_logger.py`, for
-the PS2 copy running on a PS3. It works on PS3: tested live
-read-only on Richard's PS3 on 2026-12-21 (webMAN MOD 1.47.50,
-4.93 PEX Cobra 8.5) — status snapshot and preflight passed
-(XMB, Cobra 8.5, CPU 60C / RSX 62C, fan 35%, HDD free, last
-launched game, syscon log read; Player 1 is a manual check).
-A real PS2 session on the PS3 has not been monitored yet, so
-session verdicts are not hardware-proven. Full detail:
-[RELEASE-NOTES-v1.2.md](RELEASE-NOTES-v1.2.md).
-
-- Read-only webMAN GETs only: temps, fan, XMB/in-game state, HDD
-  free, firmware/Cobra, uptime, power counts, last launched path,
-  syscon hardware error log. PSID/IDPS/MAC scrubbed, never stored.
-  Nothing visible on the TV; no mount/popup/restart.
-- Session timing XMB -> silence (PS2 launched; webMAN unloads in
-  PS2 mode) -> XMB return: short session = kick-out suspect,
-  power-on counter rising = reboot suspect, else returned to XMB.
-  Heuristics only, labelled.
-- Extras: session history (retail/modded tags), retail-vs-modded
-  compare, temp/fan timeline, Cobra/Player-1 preflight, syscon
-  new-code diff vs baseline, auto plain-English report.
-
-```
-python ps2_error_logger.py --ps3-status --ps3-host <your-ps3-ip>
-python ps2_error_logger.py --ps3-preflight --ps3-host <your-ps3-ip>
-python ps2_error_logger.py --ps3-monitor --label manhunt2-ps3 --ps3-tag modded --ps3-host <your-ps3-ip>
-python ps2_error_logger.py --ps3-history
-python ps3_monitor.py --compare retail.json modded.json
-python ps3_monitor.py --syscon-baseline base.json --host <your-ps3-ip>
-python ps3_monitor.py --syscon-diff base.json --host <your-ps3-ip>
-```
-
-Honest limit: PS3 netemu exposes no EE fault — no TLB miss, fault
-PC, bad address, registers, or game log over the network. PS3
-mode tells you that/how a session ended, not why; the exact
-fault still comes from the PCSX2 logger above.
-
-## v1.1 — PS2 error logger (`ps2_error_logger.py`)
-
-v1.1 adds a real-time error logger for Manhunt 2 and GTA San
-Andreas PS2 mod testing, built on `mh2_crashlog.py` (same parser,
-signature definition, and exit codes). Full detail:
-[RELEASE-NOTES-v1.1.md](RELEASE-NOTES-v1.1.md).
-
-- Readable error codes: quit-to-PS2-browser after a TLB fault,
-  quit-to-browser with no fatal line, hang/freeze, disc-read
-  error, TLB without browser return, fatal with no TLB, no error.
-- Browser-kick readout: plain-English summary, last EE activity,
-  exit path (OSDSYS return), first fault address, last log lines.
-- Screenshot attach to report, last level/map label, FPS-drop
-  warning from a supplied FPS series, auto-compare vs a retail
-  log. Reports export as txt + md + json, with an event timeline,
-  known crash signatures, and a bisect suggestion (heuristic,
-  labelled as such).
-- PINE hook: with `EnablePINE = true` in PCSX2.ini (slot 28011),
-  reads/writes EE RAM from the host — memory snapshot around an
-  address and polling watchpoints.
+## Use
 
 ```
 python ps2_error_logger.py <pcsx2-log> --game san-andreas|manhunt2
@@ -97,77 +12,125 @@ python ps2_error_logger.py <clean-log> <modded-log>   # diff
 python ps2_error_logger.py --watch <live-log> --game manhunt2
 python ps2_error_logger.py --watch <live-log> --game san-andreas --screenshot-on-fault
 python ps2_error_logger.py --pine-watch 0x00100008 --pine-seconds 10
+python ps2_error_logger.py --ps3-status --ps3-host <your-ps3-ip>
+python ps2_error_logger.py --ps3-monitor --label manhunt2-ps3 --ps3-tag modded
+python ps2_error_logger.py --ps3-preflight         # Cobra/Player-1 checklist
+python ps2_error_logger.py --ps3-preflight --ps3-iso game.iso \
+    --ps3-iso-sha256 <hex> --ps3-expect-last-game Manhunt2
+python ps2_error_logger.py --ps3-iso game.iso --ps3-iso-sha256 <hex>  # hash only
+python ps2_error_logger.py --ps3-history           # session history
+python ps3_monitor.py --compare retail.json modded.json
+python ps3_monitor.py --syscon-baseline base.json  # save syscon baseline
+python ps3_monitor.py --syscon-diff base.json      # new codes vs baseline
+python ps2_error_logger.py --pose-dump idle.json --pose-compare bind.json
+python ps2_error_logger.py --fps-graph fps.txt     # ASCII + SVG graph
+python ps2_error_logger.py --memcard card.ps2 --memcard-baseline base.json
+python ps2_error_logger.py --watch live.log --screenshot-on-hang --hang-seconds 30
+python ps2_error_logger.py --skeleton-audit saber.json \
+    --skeleton-reference danny.json --skeleton-reference leo.json
 ```
 
-Honest limits: this is log-watching plus a PINE EE-memory hook. It
-is NOT EE code injection — no exception handler is installed in
-either game, registers/PC cannot be read over PINE, and no game
-ELF is patched. Fault PC/bad address come from the PCSX2 log.
-Watchpoints are polling, not hardware watchpoints. A clean log
-does not prove a build fixed; the scene must load and play.
+## PS3 mode (PS2 copy on PS3 netemu)
 
-## What it does
+`ps3_monitor.py`, read-only webMAN GETs only (nothing visible on
+the TV, no mount/popup/restart). Verified live 2026-12-21 against
+Richard's PS3 (wMAN MOD 1.47.50, 4.93 PEX Cobra 8.5) via Neptune.
 
-- Analyzes a PCSX2 log and writes a report (`.md` + `.json`) into
-  `reports/` next to the tool.
-- Report contents: verdict, exact first fault (PC / bad address /
-  store-or-load / timestamp / log line), all faulting PCs, bad-address
-  range and walk pattern, PS2-browser fallback lines, session info
-  (game, serial, CRC, memory cards), and non-fatal warnings kept
-  separate so they do not get blamed for the crash.
-- `--watch` mode tails a live PCSX2 log in real time and writes the
-  report automatically the moment a fatal signature lands
-  (TLB-miss storm, `rom0:OSDSYS` fallback, exception, assert,
-  VIF/GIF/VU/DMA stall or error).
-- Two logs at once: compares crash signatures — same signature means
-  same bug, even if timing differs.
-- Exit codes for scripts: `0` clean, `2` crash signature found,
-  `1` usage/IO error.
+Can read: CPU/RSX temps, fan %, XMB vs in-game state label, HDD
+free, firmware/Cobra, uptime, power on/off counts, last launched
+game path, syscon hardware error log (e.g. A0802022 HDMI/DVE --
+hardware codes, not game errors). PSID/IDPS/MAC are scrubbed and
+never stored.
 
-Crash signature = hash of first-fault PC + dominant PC + base bad
-address.
+Cannot read: any EE fault. Netemu exposes no TLB/PC/bad-address/
+register/game log, and webMAN (VSH plugin) unloads in PS2 mode, so
+the console is HTTP-silent for the whole PS2 session. The monitor
+therefore times XMB -> silence -> XMB: short session = kick-out
+suspect, power-on counter rising = reboot/recovery suspect, else
+returned-to-XMB. Heuristics only; Richard's screen settles it, and
+PCSX2 remains the route to the exact fault.
 
-## Use
+Extras: every monitor run appends to session history
+(`reports/ps3-history.jsonl`, tag retail/modded) for
+retail-vs-modded compare (verdict/session/temps/new-syscon,
+heuristic only); temp/fan timeline samples from reachable polls
+(gap = netemu silence, in-session temps unknown); Cobra/Player-1
+preflight checklist (Cobra/temps/HDD/last-launched read live,
+Player 1 MANUAL -- webMAN does not expose controller assignment);
+last launched path in every report; syscon new-code diff vs a
+saved baseline (hardware codes, lead only); auto plain-English
+summary at the top of each report. Before-launch checks:
+ISO hash verify (streaming SHA-256 + size of a local ISO vs
+expected; the PS3 copy is not re-hashed over HTTP) and last-game
+check (`last_game.txt` vs expected title/path, catching a
+wrong/stale mount before launch) -- both fold into preflight or
+run standalone. Tested 2026-12-21: synthetic
+history/compare/preflight/syscon-diff/timeline pass; live
+read-only preflight via Neptune (XMB, Cobra 8.5 PASS, CPU 60C /
+RSX 62C / fan 35%, Player 1 MANUAL, newest syscon A0802022
+Dec 15), baseline save + diff clean.
 
-Requires Python 3. No third-party packages.
+Exit codes: 0 clean, 2 crash signature found, 1 usage/IO error.
+Reports: plain text + JSON in `reports/` (generated, never commit).
 
-```
-python mh2_crashlog.py <pcsx2-log>                  # analyze, write report
-python mh2_crashlog.py <log1> <log2>                # + same-bug compare
-python mh2_crashlog.py --watch <live-pcsx2-log>     # auto-report on crash
-python mh2_crashlog.py <log> --out DIR --json       # custom report dir / JSON to stdout
-```
+## What it actually does
 
-On Windows, drag a PCSX2 log onto `Check-CrashLog.bat`, or:
+- Tails the live PCSX2 log and reports the exact first fault
+  (PC, bad address, op, time, line), separating first fault from
+  cascade PCs and OSDSYS browser fallback.
+- Matches known crash signatures from prior testing (Manhunt 2
+  vending-chunk TLB walk pc 0x1d2258/0x1d38bc, bad pointer
+  0x32545145; San Andreas in-game disc-read error screen note).
+- Timeline of last events (ISO open, ELF load/exec, memcard, pad,
+  VM pause/resume), clean-vs-modded diff, heuristic bisect-layer
+  suggestion (labelled heuristic, not root cause).
+- PINE hook: with `EnablePINE = true` in PCSX2.ini (slot 28011),
+  reads/writes EE RAM from the host: memory snapshot around an
+  address, polling watchpoints, marker writes in test runs.
+- Game-window-only screenshot on fault (Windows).
+- Emulator extras (`emu_extras.py`): animation pose dump/compare
+  (exported pose JSON, per-bone displacement, hands flagged; no
+  live skeleton read), FPS graph (ASCII + SVG, drop stats),
+  memory-card pristine check (SHA-256 vs hash/baseline; a legit
+  save FAILs pristine by design), level-load timer (heuristic
+  level-token segments in every report), auto screenshot on hang
+  (`--watch --screenshot-on-hang`: log-growth stall -> game-window
+  crop + hang report).
 
-```
-Check-CrashLog.bat <log> [log2]
-Check-CrashLog.bat --watch <log>
-```
+## Skeleton/model audit
 
-## Example finding
+`skeleton_audit.py` (also `--skeleton-audit` above): audits a model
+dump JSON exported by the build pipeline -- weights (sum, >4
+influences, duplicates), palette vs reference dumps (Danny, Leo:
+missing/extra/reordered slots, unused bones, inverse-bind),
+hand verts (spine/clavicle/opposite-arm leak, forearm-dominated,
+centroid vs hand-bone origin and grip point, mirrored hands),
+gun-attach distance, normals (zero/non-unit/flipped vs face),
+degenerate tris, UV range/degenerate-UV tris. Exit 0 clean /
+2 errors / 1 IO, txt+JSON report. Dump format is documented in
+the module docstring. Honest limit: the PCSX2 log and PINE expose
+no bone/weight data, and PS3 netemu exposes nothing -- this audits
+exported dumps only, it cannot read Danny's live skeleton.
+Synthetic-tested 2026-12-21 (clean 0, broken model 2 with
+HAND_LEAK/TOO_MANY_BONES/WEIGHT_SUM/HAND_CENTROID/GUN_ATTACH/
+DEGENERATE_TRI/PALETTE_MISMATCH vs both Danny and Leo, IO 1).
 
-From Manhunt 2 PS2 restoration testing (2026-12-20): two different
-builds analyzed to the identical signature `09ec6905383a0213` —
 
-- First fault: `pc=0x1d2258 addr=0x32545145 [store]`
-- 50 TLB misses in 0.0008s; PCs `0x1d38bc` x45, `0x1d3568` x4,
-  `0x1d2258` x1
-- Bad range `0x32545145..0x32545195`, dominant PC walks +2 bytes/step
-- Then `rom0:OSDSYS` fallback = game died to the PS2 browser
+## Honest limits
 
-That proved the second build hit the exact same pre-existing crash,
-not a new bug.
+- This is log-watching plus a PINE EE-memory hook. It is NOT EE
+  code injection: no exception handler is installed in either
+  game, registers/PC cannot be read over PINE, and no game ELF
+  is patched. Fault PC/bad address come from the PCSX2 log.
+- Watchpoints are polling, not hardware watchpoints.
+- A clean log does not prove a build fixed; the scene must load
+  and play. San Andreas can show its disc-read error screen with
+  a clean emulator log.
+- Emulator test runs stay muted (`OutputMuted = true`); verify
+  before every launch. System volume/music are never touched.
 
-## Notes
+## Unbuilt ideas (not claimed)
 
-- Reports can contain local file paths from your PCSX2 log (ISO path,
-  memory-card names). Scrub them before sharing a report publicly.
-  This repo ships no game files and no captured logs.
-- A log names the exact fault; it does not by itself prove root
-  cause. Treat the signature and first fault as evidence, then bisect.
-
-## Community
-
-- Discord: https://discord.gg/kxjXMva2NG (unosdoppleganger)
-- Related project: https://github.com/richard1222/manhunt-2-mod-patch
+- In-game EE exception-handler injection per title.
+- Register/stack capture at fault (needs debugger/EE handler).
+- Automatic level-load event names beyond log timeline lines.

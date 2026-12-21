@@ -1,61 +1,34 @@
-# mh2-crashlog-tool
+# ps2-error-logger
 
-> PCSX2 crash-log analyzer and real-time PS2 error logger for
-> Manhunt 2 and GTA San Andreas mod testing, plus a PS3 mode that
-> watches a PS2 copy on PS3 netemu from outside. Names the exact
-> first fault, separates cascade, matches known signatures, diffs
-> clean vs modded, snapshots/polls EE RAM over PCSX2 PINE, and
-> (PS3) times sessions via read-only webMAN GETs. Python 3, no
-> dependencies, tools only, no game files. Exit codes: 0 clean,
-> 2 crash/suspect, 1 usage/IO error.
+> Real-time PCSX2 error logger for GTA San Andreas and Manhunt 2
+> mod testing. Tails the live log, names the exact first fault,
+> separates cascade, matches known signatures, diffs clean vs
+> modded runs, and can snapshot/poll EE RAM over PCSX2 PINE.
+> Built on mh2-crashlog-tool. Tools only, no game files.
 
-This file is the agent entry point. Read AGENTS.md next for the
-operating rules, then README.md for usage. Latest release: v1.2
-(PS3 mode). Release notes: RELEASE-NOTES-v1.2.md (and v1.1).
+Read AGENTS.md next, then README.md.
 
 ## Files
+- ps2_error_logger.py: watcher, timeline, cascade, known
+  signatures, diff, bisect heuristic, PINE client, screenshot.
+- mh2_crashlog.py: base parser/signature/report (upstream tool).
+- ps3_monitor.py: PS3 netemu session timing/preflight/history/
+  compare/syscon diff, plus before-launch ISO SHA-256 verify
+  (local file) and last-game vs expected check.
+- emu_extras.py: pose dump/compare (exported JSON), FPS graph
+  ASCII+SVG, memcard pristine hash, level-load timer; hang
+  screenshot in ps2_error_logger.watch.
+- skeleton_audit.py: model-dump audit (weights/palette vs
+  Danny+Leo references, hand leak/centroid, gun attach, normals,
+  degenerate tris, UV). Dump JSON only; no live skeleton read.
+- README.md / AGENTS.md: usage, limits, rules.
 
-- [mh2_crashlog.py](mh2_crashlog.py): base tool. Log parser,
-  fatal/warning tables, signature hashing, report writers,
-  two-log compare, `--watch` live tailing.
-- [ps2_error_logger.py](ps2_error_logger.py): real-time logger
-  (watcher, timeline, cascade, signatures, diff, bisect
-  heuristic, PINE client, screenshot) with `--ps3-*` flags.
-- [ps3_monitor.py](ps3_monitor.py): PS3 mode — status, preflight,
-  session monitor/history, retail-vs-modded compare, temp/fan
-  timeline, syscon diff, plain-English report.
-- [Check-CrashLog.bat](Check-CrashLog.bat): Windows launcher.
-- [README.md](README.md): human overview and example finding.
-- [AGENTS.md](AGENTS.md): rules for agents working in this repo.
-
-## Key facts for agents
-
-- Emulator: `python ps2_error_logger.py <log> --game manhunt2|san-andreas`,
-  `--watch <live-log>`, two logs = clean-vs-modded diff.
-- PS3: `python ps2_error_logger.py --ps3-status|--ps3-preflight|--ps3-monitor --ps3-host <ps3-ip>`;
-  `--ps3-history`; `python ps3_monitor.py --compare retail.json modded.json`;
-  `--syscon-baseline/--syscon-diff`. Read-only GETs only.
-- PS3 mode works on PS3: status/preflight tested live read-only
-  on the owner's PS3 2026-12-21 (webMAN MOD 1.47.50, 4.93 PEX
-  Cobra 8.5; XMB/Cobra/temps/fan/HDD/last-game/syscon read,
-  Player 1 manual). A real PS2 session monitor run is untested.
-- PS3 limit: netemu exposes no EE fault (no TLB/PC/bad address/
-  registers/game log); webMAN unloads in PS2 mode, so verdicts
-  are XMB->silence->XMB timing heuristics, never proof. Exact
-  fault comes from the PCSX2 logger. PSID/IDPS/MAC scrubbed.
+## Key facts
+- Exit 0 clean / 2 crash / 1 error.
 - Injection level: log watcher + PINE EE-memory hook. NOT EE
   code injection; no register/PC read; polling watchpoints.
-- Crash signature = hash of first-fault PC + dominant PC + base
-  bad address. Equal signatures across builds = same bug. Known
-  reference: `09ec6905383a0213`, first fault
-  `pc=0x1d2258 addr=0x32545145 [store]`, then OSDSYS fallback.
-- Reports land in `reports/`; generated output, never commit.
-  Reports may contain local paths; scrub before sharing.
-- No game files, ISOs, BIOS, saves, or captured logs in this repo.
-- A log proves the exact fault, not root cause. Do not claim a
-  crash "fixed" from a clean log alone; the level must load/play.
-
-## Community
-
-- Discord: https://discord.gg/kxjXMva2NG (unosdoppleganger)
-- Related: https://github.com/richard1222/manhunt-2-mod-patch
+- Known Manhunt signature: TLB pc 0x1d2258/0x1d38bc, bad
+  pointer 0x32545145 (vending chunk). SA disc-read error screen
+  can occur with a clean log.
+- Test runs muted, single PCSX2 instance, card pristine.
+- Not published; no push without Richard's approval.

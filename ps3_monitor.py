@@ -24,13 +24,13 @@ Honest limits -- read before trusting a verdict:
   A very short session suggests the game kicked back out; the
   power-on counter rising across the session means it rebooted
   (recovery suspect). Both are
-  labelled heuristics, never proof. your screen settles it.
+  labelled heuristics, never proof. Richard's screen settles it.
 - PSID/IDPS/MAC appear on the cpursx page; they are scrubbed here and
   never written to any report.
 - Read-only: only GETs of status pages. No mount, no popup/notify,
   no restart, nothing visible on the TV.
 
-Run it anywhere that can reach the PS3 on the LAN (e.g. a PC on the same LAN),
+Run it anywhere that can reach the PS3 on the LAN (e.g. on Neptune),
 or from elsewhere with --fetch-cmd wrapping each GET, e.g.:
   --fetch-cmd "ssh neptune curl.exe -s --connect-timeout 6 {url}"
 
@@ -41,10 +41,17 @@ last launched path surfaced everywhere, syscon new-code diff vs a
 saved baseline, and an auto plain-English report. All heuristics
 stay labelled; none of this reads an EE fault.
 
+Before-launch checks (2026-12-21): ISO hash verify (streaming
+SHA-256 + size of a LOCAL ISO file vs expected -- the copy on the
+PS3 is not re-hashed over HTTP; a multi-GB GET would be slow and
+still only prove the transfer) and last-game check (webMAN
+last_game.txt vs the expected title/path, so a stale mount or
+wrong game is caught before launch, not after a freeze).
+
 Exit codes match the logger: 0 clean, 2 suspect exit, 1 usage/IO.
 Tools only. No game files.
 """
-import argparse, html, json, os, re, subprocess, sys, time
+import argparse, hashlib, html, json, os, re, subprocess, sys, time
 import urllib.request
 from datetime import datetime, timezone
 
@@ -134,10 +141,76 @@ def temp_summary(samples):
     return dict(cpu_c=agg("cpu_c"), rsx_c=agg("rsx_c"),
                 fan_pct=agg("fan_pct"), samples=len(samples))
 
-def preflight(st, player1_confirmed=False):
+def hash_file(path, algo="sha256", chunk=1024 * 1024):
+    """Streaming hash; never loads a whole ISO into memory."""
+    h = hashlib.new(algo)
+    with open(path, "rb") as f:
+        while True:
+            b = f.read(chunk)
+            if not b:
+                break
+            h.update(b)
+    return h.hexdigest()
+
+def verify_iso(path, expected_sha256=None, expected_size=None):
+    """Verify a local ISO before launch/transfer. Returns dict with
+    result PASS/FAIL/IO; expected values optional (hash-only record
+    when neither given). Compare is case-insensitive, whitespace
+    stripped. This proves the local file, NOT the copy on the PS3
+    HDD -- verify that by size/range-read after transfer."""
+    if not os.path.isfile(path):
+        return dict(result="IO", path=path, detail="file not found")
+    try:
+        size = os.path.getsize(path)
+        digest = hash_file(path)
+    except OSError as e:
+        return dict(result="IO", path=path, detail=str(e))
+    problems = []
+    if expected_size is not None and size != int(expected_size):
+        problems.append(f"size {size} != expected {int(expected_size)}")
+    exp = (expected_sha256 or "").strip().lower()
+    if exp and digest.lower() != exp:
+        problems.append(f"sha256 {digest} != expected {exp}")
+    return dict(result="FAIL" if problems else "PASS", path=path,
+                size=size, sha256=digest,
+                expected_sha256=exp or None,
+                expected_size=(int(expected_size)
+                               if expected_size is not None else None),
+                detail="; ".join(problems) or
+                ("matches expected hash/size" if (exp or
+                 expected_size is not None) else
+                 "hashed; no expected hash/size given"))
+
+def _norm_game(s):
+    return re.sub(r"/+", "/", (s or "").strip().replace("\\", "/")).lower()
+
+def check_last_game(last_game, expected):
+    """last_game.txt vs expected title/path. PASS on exact path,
+    same basename, or expected appearing in the path (so a bare
+    title like 'Manhunt2' works). FAIL = wrong/stale game mounted;
+    WARN = nothing recorded yet."""
+    if not expected:
+        return dict(result="PASS", last_game=last_game,
+                    expected=None, detail="no expected game given")
+    if not last_game:
+        return dict(result="WARN", last_game=None, expected=expected,
+                    detail="last_game.txt empty/missing; cannot "
+                           "confirm what is mounted")
+    lg, ex = _norm_game(last_game), _norm_game(expected)
+    ok = lg == ex or os.path.basename(lg) == os.path.basename(ex) \
+        or ex in lg
+    return dict(result="PASS" if ok else "FAIL", last_game=last_game,
+                expected=expected,
+                detail=(f"last game matches {expected!r}" if ok else
+                        f"last game is {last_game!r}, expected "
+                        f"{expected!r} -- wrong/stale mount; do not "
+                        f"launch until the right ISO is mounted"))
+
+def preflight(st, player1_confirmed=False, expect_last_game=None,
+              iso_check=None):
     """Cobra/Player-1 preflight checklist from one snapshot.
     Player 1 / controller assignment is not exposed by webMAN:
-    MANUAL unless caller confirms the caller checked it."""
+    MANUAL unless caller confirms Richard checked it."""
     checks = []
     def add(name, result, detail):
         checks.append(dict(check=name, result=result, detail=detail))
@@ -151,7 +224,7 @@ def preflight(st, player1_confirmed=False):
               "recovery -- re-enable before fake-signed/PS2 launch")
     add("player1", "PASS" if player1_confirmed else "MANUAL",
         "caller-confirmed" if player1_confirmed else
-        "not readable remotely; check: controller on Player 1")
+        "not readable remotely; Richard: controller on Player 1")
     for key, warn in (("cpu_c", 75), ("rsx_c", 75)):
         v = st.get(key)
         add(key, "WARN" if (v is not None and v >= warn) else "PASS",
@@ -166,11 +239,23 @@ def preflight(st, player1_confirmed=False):
     add("syscon_newest", "WARN" if errs else "PASS",
         (f"{errs[0]['code']} {errs[0]['when']} (hardware code; "
          f"diff vs baseline for new ones)") if errs else "none listed")
+    lg = check_last_game(st.get("last_game"), expect_last_game) \
+        if expect_last_game else None
+    if lg:
+        add("last_game_expected", lg["result"], lg["detail"])
+    if iso_check:
+        add("iso_hash", "FAIL" if iso_check["result"] in
+            ("FAIL", "IO") else "PASS",
+            f"{iso_check.get('path')} size={iso_check.get('size')} "
+            f"sha256={iso_check.get('sha256')} -- "
+            f"{iso_check.get('detail')} (local file only; PS3 copy "
+            f"not re-hashed)")
     overall = ("FAIL" if any(c["result"] == "FAIL" for c in checks)
                else "WARN" if any(c["result"] in ("WARN", "MANUAL")
                                   for c in checks) else "PASS")
     return dict(overall=overall, checks=checks,
                 last_game=st.get("last_game"),
+                last_game_check=lg, iso_check=iso_check,
                 firmware=fw or None, time=st.get("time"))
 
 def append_history(path, rep):
@@ -408,7 +493,7 @@ def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--host", default="192.168.1.100",
-                    help="PS3 LAN address (set yours with --host)")
+                    help="PS3 LAN address (default Richard's)")
     ap.add_argument("--fetch-cmd", default=None,
                     help="wrap each GET, {url} placeholder, for "
                          "running off-LAN via a bridge host")
@@ -419,6 +504,18 @@ def main(argv=None):
                          "(Player 1 MANUAL unless confirmed)")
     ap.add_argument("--player1-confirmed", action="store_true",
                     help="caller confirmed controller on Player 1")
+    ap.add_argument("--iso", metavar="FILE",
+                    help="local ISO to hash-verify before launch "
+                         "(streaming SHA-256; local file only)")
+    ap.add_argument("--iso-sha256", metavar="HEX", default=None,
+                    help="expected SHA-256 for --iso")
+    ap.add_argument("--iso-size", metavar="BYTES", type=int,
+                    default=None, help="expected size for --iso")
+    ap.add_argument("--expect-last-game", metavar="TITLE_OR_PATH",
+                    default=None,
+                    help="expected last_game.txt title/path; FAIL "
+                         "in preflight if a different game is "
+                         "mounted")
     ap.add_argument("--monitor-minutes", type=float, default=30.0)
     ap.add_argument("--interval", type=float, default=5.0)
     ap.add_argument("--label", default=None)
@@ -439,6 +536,40 @@ def main(argv=None):
     args = ap.parse_args(argv)
     hist = args.history_file or os.path.join(args.out,
                                              "ps3-history.jsonl")
+    iso_check = verify_iso(args.iso, args.iso_sha256, args.iso_size) \
+        if args.iso else None
+    if (args.iso or args.expect_last_game) and not (
+            args.preflight or args.status or args.show_history
+            or args.compare or args.syscon_baseline
+            or args.syscon_diff):
+        # Before-launch check only; do not fall into monitor mode.
+        out = dict(iso_check=iso_check)
+        rc = 0
+        if iso_check:
+            print(f"ISO [{iso_check['result']}] {iso_check['path']} "
+                  f"size={iso_check.get('size')} "
+                  f"sha256={iso_check.get('sha256')} -- "
+                  f"{iso_check['detail']}")
+            rc = 1 if iso_check["result"] == "IO" else \
+                2 if iso_check["result"] == "FAIL" else 0
+        if args.expect_last_game:
+            try:
+                st = status(args.host, args.fetch_cmd)
+                lg = check_last_game(st.get("last_game"),
+                                     args.expect_last_game)
+            except Exception as e:
+                lg = dict(result="WARN", last_game=None,
+                          expected=args.expect_last_game,
+                          detail=f"PS3 unreachable ({e}); last game "
+                                 f"not checked")
+            out["last_game_check"] = lg
+            print(f"Last game [{lg['result']}] {lg['detail']}")
+            if lg["result"] == "FAIL":
+                rc = 2
+            elif lg["result"] == "WARN" and rc == 0:
+                rc = 2
+        print(json.dumps(out, indent=2))
+        return rc
     if args.show_history:
         rows = load_history(hist)
         for r in rows:
@@ -467,6 +598,8 @@ def main(argv=None):
         except Exception as e:
             print(f"PS3 unreachable ({e}). Off, rebooting, recovery, "
                   f"or PS2 netemu silence.")
+            if iso_check:
+                print(json.dumps(dict(iso_check=iso_check), indent=2))
             return 2
         if args.syscon_baseline:
             json.dump(st.get("syscon_errors") or [],
@@ -486,7 +619,9 @@ def main(argv=None):
                              indent=2))
             print("New syscon codes are hardware codes, lead only.")
             return 2 if new else 0
-        pf = preflight(st, args.player1_confirmed)
+        pf = preflight(st, args.player1_confirmed,
+                       expect_last_game=args.expect_last_game,
+                       iso_check=iso_check)
         print(preflight_txt(pf))
         print(json.dumps(pf, indent=2))
         return 0 if pf["overall"] == "PASS" else 2
