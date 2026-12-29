@@ -134,3 +134,5 @@ DEGENERATE_TRI/PALETTE_MISMATCH vs both Danny and Leo, IO 1).
 - In-game EE exception-handler injection per title.
 - Register/stack capture at fault (needs debugger/EE handler).
 - Automatic level-load event names beyond log timeline lines.
+
+Contributors: Saber (Muse) — contributor
